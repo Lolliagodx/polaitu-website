@@ -229,7 +229,7 @@
 .smm-media-layer { display:block; position:absolute; inset:0; border-radius:inherit; overflow:hidden; opacity:0; transition:opacity .45s cubic-bezier(.4,0,.2,1); }
 .smm-media-layer.is-current { opacity:1; }
 .smm-media-layer > img,.smm-media-layer > video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:inherit; pointer-events:none; }
-.smm-page .smm-media-layer .smm-inline-video { opacity:0; transition:opacity .22s ease; }
+.smm-page .smm-media-layer .smm-inline-video { opacity:0; transition:opacity .1s ease; }
 .smm-page .is-playing .smm-media-layer.is-current .smm-inline-video.is-frame-ready,
 .smm-page .smm-media-layer.is-outgoing-playing .smm-inline-video.is-frame-ready { opacity:1; }
 /* Cover and video use the same crop, avoiding a zoom jump when playback starts. */
@@ -245,3 +245,10 @@
 .smm-hero__bubble { animation:smm-bubble-enter .5s cubic-bezier(.2,.8,.2,1) 1.5s both; transform-origin:80% 0; }
 @keyframes smm-bubble-enter { from { opacity:0; transform:translateY(-10px) scale(.94); } to { opacity:1; transform:translateY(0) scale(1); } }
 @media (prefers-reduced-motion:reduce) { .smm-hero__bubble { animation:none; } }
+
+/* A sound toggle is the only overlay on a playing reel. */
+.smm-media-sound { position:absolute; z-index:5; right:12px; bottom:14px; display:grid; place-items:center; width:44px; height:44px; padding:0; border:1px solid rgb(255 255 255 / 40%); border-radius:50%; background:rgb(0 0 0 / 65%); color:#fff; cursor:pointer; opacity:0; visibility:hidden; transition:opacity .1s ease; }
+.is-playing > .smm-media-sound,.smm-media-sound:focus-visible { opacity:1; visibility:visible; }
+.smm-media-sound:focus-visible { outline:3px solid #ffa800; outline-offset:3px; }
+.smm-media-sound__slash,.is-muted .smm-media-sound__waves { display:none; }
+.is-muted .smm-media-sound__slash { display:block; }

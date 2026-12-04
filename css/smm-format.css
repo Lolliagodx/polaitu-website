@@ -1,6 +1,6 @@
 /* Geometry measured from the owner's 27 November Figma export (1440px at 1x). */
 @media (min-width:1101px) {
- .smm-hero { height:1365px; }
+ .smm-hero { height:1180px; }
  .smm-hero__video { left:auto; right:140px; top:300px; width:462px; height:780px; }
  .smm-hero__cta { width:568px; }
  .smm-hero__bubble { font-size:19px; line-height:24px; }
@@ -76,4 +76,19 @@
 @media(max-width:768px) {
  .smm-case__controls { pointer-events:none; }
  .smm-case__dot { pointer-events:auto; }
+}
+
+/* On phones the next action follows the video, before the stacked statistics. */
+.smm-case__next--mobile { display:none; }
+@media(max-width:768px) {
+ .smm-case__media { width:calc(100% - 40px); max-width:440px; margin-left:0; margin-right:40px; }
+ .smm-case__body > .smm-case__next { display:none; }
+ .smm-case__media > .smm-case__next--mobile { display:grid; top:50%; right:-40px; bottom:auto; width:36px; height:44px; border:0; background:transparent; transform:translateY(-50%); }
+ .smm-case__next--mobile svg { width:22px; height:22px; }
+ .smm-review__title { margin:48px 0 24px; font-size:30px; line-height:38px; }
+ .smm-review { gap:20px; }
+ .smm-review__author { max-width:320px; font-size:15px; line-height:21px; }
+ .smm-review__portrait { width:112px; height:112px; margin-bottom:14px; }
+ .smm-review__quote,.smm-review__quote--compact,.smm-review__quote:not(.smm-review__quote--compact) { min-height:0; padding:20px 18px; font-size:17px; line-height:25px; }
+ .smm-review__quote p + p { margin-top:16px; }
 }

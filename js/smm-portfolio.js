@@ -3,25 +3,83 @@
   var mediaCards = new Set();
   var mediaStates = new WeakMap();
   var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var soundEnabled = true;
+  function updateSound(state) {
+    var muted = !state.video || state.video.muted;
+    state.soundButton.setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
+    state.soundButton.setAttribute('aria-pressed', String(!muted));
+    state.soundButton.classList.toggle('is-muted', muted);
+    state.soundButton.title = muted ? 'Включить звук' : 'Выключить звук';
+  }
+  function warmVideo(state) {
+    if (!state.video || !state.source) return;
+    clearTimeout(state.unloadTimer);
+    state.unloadTimer = null;
+    if (!state.video.getAttribute('src')) {
+      state.video.preload = 'auto';
+      state.video.src = state.source;
+      state.video.load();
+    }
+  }
+  function revealFrame(state, video) {
+    if (state.video !== video || video.readyState < 2) return;
+    video.classList.add('is-frame-ready');
+    if (state.wantsPlay && !video.paused && state.inView && !document.hidden) state.card.classList.add('is-playing');
+  }
   function syncVideo(state) {
     var video = state.video;
     if (!video) return;
-    if (state.wantsPlay && state.inView && !document.hidden) {
-      if (!video.getAttribute('src')) video.src = state.source;
-      if (video.paused) video.play().catch(function () {
-        if (state.video === video) state.card.classList.remove('is-playing');
-      });
+    if (state.near || state.wantsPlay) warmVideo(state);
+    var shouldPlay = state.wantsPlay && state.inView && !document.hidden;
+    if (shouldPlay) {
+      video.muted = !soundEnabled || state.audioBlocked;
+      revealFrame(state, video);
+      if (video.paused && !state.playPending) {
+        state.playPending = video;
+        var interrupted = false;
+        video.play().then(function () {
+          if (state.video !== video) { video.pause(); return; }
+          revealFrame(state, video);
+        }).catch(function (error) {
+          if (state.video !== video || !state.wantsPlay || !state.inView || document.hidden) return;
+          // Hover may be allowed only without sound until the first click/tap.
+          if (error.name === 'NotAllowedError' && !video.muted) {
+            state.audioBlocked = true; video.muted = true; updateSound(state);
+            return video.play().then(function () {
+              if (state.video === video && state.wantsPlay) revealFrame(state, video);
+              else video.pause();
+            }).catch(function () { if (state.video === video) state.card.classList.remove('is-playing'); });
+          }
+          if (error.name === 'AbortError') interrupted = true;
+          else state.card.classList.remove('is-playing');
+        }).finally(function () {
+          if (state.playPending === video) state.playPending = null;
+          if (state.video !== video) return;
+          if (!state.wantsPlay || !state.inView || document.hidden) video.pause();
+          else if (interrupted && video.paused) syncVideo(state);
+        });
+      }
     } else {
       video.pause();
       state.card.classList.remove('is-playing');
-      // A paused hover preview must not keep a download/connection open offscreen.
-      if (video.getAttribute('src')) {
-        if (video._readyFrame && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(video._readyFrame);
-        video._readyFrame = null; video.classList.remove('is-frame-ready');
-        video.removeAttribute('src'); video.load();
+      // Retain the decoded buffer between hovers; release it only far offscreen.
+      if (!state.near && !state.unloadTimer && video.getAttribute('src')) {
+        state.unloadTimer = setTimeout(function () {
+          state.unloadTimer = null;
+          if (state.video !== video || state.near || state.wantsPlay) return;
+          video.classList.remove('is-frame-ready'); video.removeAttribute('src'); video.load();
+        }, 5000);
       }
     }
-    state.card.setAttribute('aria-pressed', String(state.wantsPlay && state.inView && !document.hidden));
+    updateSound(state);
+    state.card.setAttribute('aria-pressed', String(shouldPlay));
+  }
+  function startCard(state, gesture) {
+    mediaCards.forEach(function (other) {
+      if (other !== state && other.wantsPlay) { other.wantsPlay = false; syncVideo(other); }
+    });
+    if (gesture) state.audioBlocked = false;
+    state.wantsPlay = true; syncVideo(state);
   }
   var mediaObserver = 'IntersectionObserver' in window ? new IntersectionObserver(function (entries) {
     entries.forEach(function (entry) {
@@ -31,42 +89,63 @@
       syncVideo(state);
     });
   }, { threshold: 0.01 }) : null;
+  var warmObserver = 'IntersectionObserver' in window ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      var state = mediaStates.get(entry.target);
+      state.near = entry.isIntersecting; syncVideo(state);
+    });
+  }, { rootMargin: '450px 0px', threshold: 0 }) : null;
   function prepareCard(card) {
     var state = mediaStates.get(card);
     if (state) return state;
     var image = card.querySelector('img');
-    state = { card: card, imageTemplate: image.cloneNode(), wantsPlay: false,
-      inView: !mediaObserver, layers: [], revision: 0, suppressClickUntil: 0 };
+    state = { card: card, imageTemplate: image.cloneNode(), wantsPlay: false, audioBlocked: false,
+      inView: !mediaObserver, near: !warmObserver, layers: [], revision: 0, suppressClickUntil: 0 };
     image.remove();
     mediaStates.set(card, state); mediaCards.add(state);
     card.setAttribute('role', 'button'); card.tabIndex = 0;
     card.setAttribute('aria-pressed', 'false');
+    var soundButton = document.createElement('button');
+    soundButton.type = 'button'; soundButton.className = 'smm-media-sound';
+    soundButton.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path class="smm-media-sound__waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path class="smm-media-sound__slash" d="m15 9 6 6m0-6-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+    state.soundButton = soundButton; card.appendChild(soundButton); updateSound(state);
+    soundButton.addEventListener('click', function (event) {
+      event.stopPropagation();
+      soundEnabled = !!state.video.muted; state.audioBlocked = false;
+      startCard(state, true);
+    });
     card.addEventListener('pointerenter', function (event) {
-      if (event.pointerType !== 'mouse') return;
-      state.wantsPlay = true; syncVideo(state);
+      if (event.pointerType === 'mouse') startCard(state, false);
     });
     card.addEventListener('pointerleave', function (event) {
       if (event.pointerType !== 'mouse') return;
       state.wantsPlay = false; syncVideo(state);
     });
     card.addEventListener('click', function (event) {
-      if (event.target.closest('a') || performance.now() < state.suppressClickUntil) return;
-      // A mouse click keeps the hover preview running; touch and keyboard toggle it.
+      if (event.target.closest('a,button') || performance.now() < state.suppressClickUntil) return;
       var mouseClick = event.pointerType === 'mouse' || (!event.pointerType && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
-      state.wantsPlay = event.detail && mouseClick ? true : !state.wantsPlay;
-      syncVideo(state);
+      if (state.video.muted || (event.detail && mouseClick) || !state.wantsPlay) {
+        soundEnabled = true; startCard(state, true);
+      } else { state.wantsPlay = false; syncVideo(state); }
     });
     card.addEventListener('keydown', function (event) {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault(); state.wantsPlay = !state.wantsPlay; syncVideo(state);
+      if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      if (state.video.muted || !state.wantsPlay) { soundEnabled = true; startCard(state, true); }
+      else { state.wantsPlay = false; syncVideo(state); }
     });
-    card.addEventListener('blur', function () { state.wantsPlay = false; syncVideo(state); });
+    card.addEventListener('focusout', function (event) {
+      if (card.contains(event.relatedTarget)) return;
+      state.wantsPlay = false; syncVideo(state);
+    });
     if (mediaObserver) mediaObserver.observe(card);
+    if (warmObserver) warmObserver.observe(card);
     return state;
   }
   function setInlineVideo(card, source, poster, title) {
     var state = prepareCard(card);
     var revision = ++state.revision;
+    clearTimeout(state.unloadTimer); state.unloadTimer = null; state.playPending = null;
     // During rapid clicks retain a fully visible layer, not a still-loading cover.
     var previous = state.layers.slice().reverse().find(function (layer) {
       return layer.classList.contains('is-current') && Number(getComputedStyle(layer).opacity) > .99;
@@ -98,25 +177,13 @@
       var video = document.createElement('video');
       video.className = 'smm-inline-video';
       video.setAttribute('aria-hidden', 'true');
-      video.muted = true; video.defaultMuted = true; video.loop = true; video.playsInline = true;
-      video.setAttribute('muted', ''); video.setAttribute('playsinline', ''); video.preload = 'none';
-      function showFrame() {
-        if (state.video !== video || video.readyState < 2) return;
-        if (video.requestVideoFrameCallback) {
-          if (video._readyFrame) video.cancelVideoFrameCallback(video._readyFrame);
-          video._readyFrame = video.requestVideoFrameCallback(function () {
-            if (state.video === video && state.wantsPlay) {
-              video.classList.add('is-frame-ready'); card.classList.add('is-playing');
-            }
-            video._readyFrame = null;
-          });
-        } else video.classList.add('is-frame-ready');
-      }
+      video.muted = !soundEnabled || state.audioBlocked; video.loop = true; video.playsInline = true;
+      video.setAttribute('playsinline', ''); video.preload = 'none';
+      video.addEventListener('loadeddata', function () { revealFrame(state, video); });
       video.addEventListener('playing', function () {
         if (state.video !== video) return;
         if (!state.wantsPlay || !state.inView || document.hidden) { syncVideo(state); return; }
-        if (!video.requestVideoFrameCallback) card.classList.add('is-playing');
-        showFrame();
+        revealFrame(state, video); updateSound(state);
       });
       video.addEventListener('error', function () {
         if (state.video !== video) return;
@@ -141,8 +208,8 @@
     else if (image.complete) reveal();
     else { image.addEventListener('load', reveal, { once: true }); image.addEventListener('error', reveal, { once: true }); }
     if (card.matches(':hover') && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-      state.wantsPlay = true; syncVideo(state);
-    }
+      startCard(state, false);
+    } else syncVideo(state);
   }
   document.addEventListener('visibilitychange', function () { mediaCards.forEach(syncVideo); });
   document.querySelectorAll('.smm-gallery__item[data-video-source]').forEach(function (card) {
@@ -217,6 +284,10 @@
       nextButton.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       nextButton.addEventListener('click', function () { show(current + 1); });
       root.querySelector('.smm-case__body').appendChild(nextButton);
+      var mobileNext = nextButton.cloneNode(true);
+      mobileNext.classList.add('smm-case__next--mobile');
+      mobileNext.addEventListener('click', function () { show(current + 1); });
+      media.appendChild(mobileNext);
     }
     root.addEventListener('keydown', function (event) {
       if (entry.slides.length < 2) return;
