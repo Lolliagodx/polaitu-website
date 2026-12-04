@@ -84,6 +84,27 @@ window.POLAITU_AI_CASES = [
   var previousFocus, previousBodyOverflow, previousRootOverflow;
   var fullscreenTimer;
   var fullscreenWasActive = false, lastFullscreenExit = -1000;
+  var historyOwner = 'ai-case-' + Date.now() + '-' + Math.random();
+  var closingFromHistory = false;
+  var caseHashPrefix = '#ai-video=';
+  var pageUrl = location.href;
+  if (location.hash.indexOf(caseHashPrefix) === 0) pageUrl = location.href.split('#')[0];
+  function cardFromLocation() {
+    if (location.hash.indexOf(caseHashPrefix) !== 0) return null;
+    var file;
+    try { file = decodeURIComponent(location.hash.slice(caseHashPrefix.length)); } catch (error) { return null; }
+    return Array.from(document.querySelectorAll('.ai-project[data-video-source]')).find(function (card) {
+      return card.dataset.videoSource.endsWith(file) && window.POLAITU_AI_CASES.some(function (item) { return item.file === file; });
+    }) || null;
+  }
+  function restoreCaseFromHistory() {
+    var card = cardFromLocation();
+    if (card && !dialog.open) open(card, true);
+    else if (!card && dialog.open) {
+      closingFromHistory = true;
+      dialog.close();
+    }
+  }
   function collapseInPage() {
     dialog.classList.remove('is-expanded');
     video.controls = false;
@@ -109,10 +130,11 @@ window.POLAITU_AI_CASES = [
     video.controls = false;
     video.play().then(syncControls).catch(syncControls);
   }
-  function open(card) {
+  function open(card, fromHistory) {
     clearPreview();
     var item = window.POLAITU_AI_CASES.find(function (entry) { return card.dataset.videoSource.endsWith(entry.file); });
     if (!item) return;
+    if (dialog.open) return;
     previousFocus = card;
     previousBodyOverflow = document.body.style.overflow;
     previousRootOverflow = document.documentElement.style.overflow;
@@ -132,6 +154,11 @@ window.POLAITU_AI_CASES = [
     document.body.style.overflow = 'hidden'; document.documentElement.style.overflow = 'hidden';
     document.body.classList.add('ai-case-open');
     syncControls(); dialog.showModal();
+    if (!fromHistory) {
+      pageUrl = location.href;
+      var state = Object.assign({}, history.state, { polaituAiCaseOwner: historyOwner });
+      history.pushState(state, '', location.href.split('#')[0] + caseHashPrefix + encodeURIComponent(item.file));
+    }
     dialog.querySelector('.video-popup__content').scrollTop = 0;
     close.focus({ preventScroll: true });
   }
@@ -167,6 +194,13 @@ window.POLAITU_AI_CASES = [
   close.addEventListener('click', function () { dialog.close(); });
   dialog.addEventListener('click', function (event) { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('close', function () {
+    if (!closingFromHistory && cardFromLocation()) {
+      if (history.state && history.state.polaituAiCaseOwner === historyOwner) history.back();
+      else history.replaceState(history.state, '', pageUrl);
+    }
+    closingFromHistory = false;
+    if (document.fullscreenElement && document.fullscreenElement.contains(video)) document.exitFullscreen().catch(function () {});
+    if (video.webkitDisplayingFullscreen && video.webkitExitFullscreen) video.webkitExitFullscreen();
     clearTimeout(fullscreenTimer); collapseInPage();
     video.pause(); video.removeAttribute('src'); video.load(); video.controls = false;
     document.body.style.overflow = previousBodyOverflow; document.documentElement.style.overflow = previousRootOverflow;
@@ -219,4 +253,6 @@ window.POLAITU_AI_CASES = [
     if (dialog.classList.contains('is-expanded')) { event.preventDefault(); collapseInPage(); }
   });
   document.addEventListener('visibilitychange', function () { if (document.hidden) video.pause(); });
+  window.addEventListener('popstate', restoreCaseFromHistory);
+  restoreCaseFromHistory();
 })();
