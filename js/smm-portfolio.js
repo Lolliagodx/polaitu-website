@@ -24,7 +24,10 @@
   function revealFrame(state, video) {
     if (state.video !== video || video.readyState < 2) return;
     video.classList.add('is-frame-ready');
-    if (state.wantsPlay && !video.paused && state.inView && !document.hidden) state.card.classList.add('is-playing');
+    if (state.wantsPlay && !video.paused && state.inView && !document.hidden) {
+      state.hasPlayed = true;
+      state.card.classList.add('is-playing', 'has-video-frame');
+    }
   }
   function syncVideo(state) {
     var video = state.video;
@@ -67,12 +70,14 @@
         state.unloadTimer = setTimeout(function () {
           state.unloadTimer = null;
           if (state.video !== video || state.near || state.wantsPlay) return;
+          state.hasPlayed = false; state.card.classList.remove('has-video-frame');
           video.classList.remove('is-frame-ready'); video.removeAttribute('src'); video.load();
         }, 5000);
       }
     }
     updateSound(state);
     state.card.setAttribute('aria-pressed', String(shouldPlay));
+    state.card.setAttribute('aria-label', (shouldPlay ? 'Пауза: ' : state.hasPlayed ? 'Продолжить ролик: ' : 'Воспроизвести ролик: ') + state.title);
   }
   function startCard(state, gesture) {
     mediaCards.forEach(function (other) {
@@ -80,6 +85,13 @@
     });
     if (gesture) state.audioBlocked = false;
     state.wantsPlay = true; syncVideo(state);
+  }
+  function toggleCard(state) {
+    if (state.wantsPlay) {
+      state.userPaused = true; state.wantsPlay = false; syncVideo(state);
+    } else {
+      state.userPaused = false; startCard(state, true);
+    }
   }
   var mediaObserver = 'IntersectionObserver' in window ? new IntersectionObserver(function (entries) {
     entries.forEach(function (entry) {
@@ -99,7 +111,7 @@
     var state = mediaStates.get(card);
     if (state) return state;
     var image = card.querySelector('img');
-    state = { card: card, imageTemplate: image.cloneNode(), wantsPlay: false, audioBlocked: false,
+    state = { card: card, imageTemplate: image.cloneNode(), wantsPlay: false, userPaused: false, hasPlayed: false, audioBlocked: false,
       inView: !mediaObserver, near: !warmObserver, layers: [], revision: 0, suppressClickUntil: 0 };
     image.remove();
     mediaStates.set(card, state); mediaCards.add(state);
@@ -112,31 +124,21 @@
     soundButton.addEventListener('click', function (event) {
       event.stopPropagation();
       soundEnabled = !!state.video.muted; state.audioBlocked = false;
-      startCard(state, true);
+      state.video.muted = !soundEnabled;
+      if (state.wantsPlay) syncVideo(state);
+      else updateSound(state);
     });
     card.addEventListener('pointerenter', function (event) {
-      if (event.pointerType === 'mouse') startCard(state, false);
-    });
-    card.addEventListener('pointerleave', function (event) {
-      if (event.pointerType !== 'mouse') return;
-      state.wantsPlay = false; syncVideo(state);
+      // Leaving the card does not interrupt playback; an explicit pause persists.
+      if (event.pointerType === 'mouse' && !state.userPaused) startCard(state, false);
     });
     card.addEventListener('click', function (event) {
       if (event.target.closest('a,button') || performance.now() < state.suppressClickUntil) return;
-      var mouseClick = event.pointerType === 'mouse' || (!event.pointerType && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
-      if (state.video.muted || (event.detail && mouseClick) || !state.wantsPlay) {
-        soundEnabled = true; startCard(state, true);
-      } else { state.wantsPlay = false; syncVideo(state); }
+      toggleCard(state);
     });
     card.addEventListener('keydown', function (event) {
       if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
-      event.preventDefault();
-      if (state.video.muted || !state.wantsPlay) { soundEnabled = true; startCard(state, true); }
-      else { state.wantsPlay = false; syncVideo(state); }
-    });
-    card.addEventListener('focusout', function (event) {
-      if (card.contains(event.relatedTarget)) return;
-      state.wantsPlay = false; syncVideo(state);
+      event.preventDefault(); toggleCard(state);
     });
     if (mediaObserver) mediaObserver.observe(card);
     if (warmObserver) warmObserver.observe(card);
@@ -150,7 +152,7 @@
     var previous = state.layers.slice().reverse().find(function (layer) {
       return layer.classList.contains('is-current') && Number(getComputedStyle(layer).opacity) > .99;
     }) || state.layers[0];
-    if (previous && card.classList.contains('is-playing')) previous.classList.add('is-outgoing-playing');
+    if (previous && card.classList.contains('has-video-frame')) previous.classList.add('is-outgoing-playing');
     function release(layer) {
       var oldVideo = layer.querySelector('video');
       if (oldVideo) { oldVideo.pause(); oldVideo.removeAttribute('src'); oldVideo.load(); }
@@ -169,8 +171,9 @@
     image.src = poster; image.alt = 'Кадр из работы ' + title;
     if (previous) image.loading = 'eager';
     layer.appendChild(image); card.appendChild(layer); state.layers.push(layer);
-    state.video = null; state.source = source; state.wantsPlay = false;
-    card.classList.remove('is-playing');
+    state.video = null; state.source = source; state.title = title;
+    state.wantsPlay = false; state.userPaused = false; state.hasPlayed = false;
+    card.classList.remove('is-playing', 'has-video-frame');
     card.setAttribute('aria-label', 'Воспроизвести ролик: ' + title);
     card.setAttribute('aria-pressed', 'false');
     if (source) {
